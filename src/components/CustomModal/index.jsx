@@ -15,6 +15,7 @@ const CustomModal = (
     onOk,
     closable = true,
     centered,
+    style,
   },
   ref,
 ) => {
@@ -38,6 +39,7 @@ const CustomModal = (
         centered
         footer={footer}
         width={width}
+        style={style}
         maskClosable={closable}
         destroyOnClose={destroyOnClose}
         closable={closable}

@@ -14,6 +14,7 @@ import {
   Image,
   Switch,
   Slider,
+  Checkbox,
 } from "antd";
 import {
   SearchOutlined,
@@ -39,6 +40,7 @@ import {
   SoundOutlined,
   AudioMutedOutlined,
   HighlightOutlined,
+  StarFilled,
 } from "@ant-design/icons";
 import { toast } from "react-toastify";
 import useSelectedSession from "@modules/exam-sessions/hooks/useSelectedSession";
@@ -52,6 +54,14 @@ import { exportHealthExamExcel } from "../services/index";
 import CitizenDetailModal from "../components/CitizenDetailModal";
 import HealthExamModal from "../components/HealthExamModal";
 import ExportPhotosModal from "../components/ExportPhotosModal";
+import { CATEGORY_LABELS } from "../constants/documentCategories";
+
+const INLINE_PHOTO_STORAGE_KEY = "nvqs_inline_photo_types";
+const INLINE_PHOTO_OPTIONS = [
+  { value: "exam_photos", label: "Ảnh khám sơ tuyển" },
+  { value: "citizen_docs", label: "Hồ sơ TN tải lên" },
+  { value: "tattoo_photos", label: "Ảnh hình xăm" },
+];
 
 export const ExamRecordsHomePage = () => {
   const navigate = useNavigate();
@@ -71,6 +81,28 @@ export const ExamRecordsHomePage = () => {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(20);
 
+  // Configurable inline photo types shown on each citizen card (default: Ảnh khám sơ tuyển)
+  const [inlinePhotoTypes, setInlinePhotoTypes] = useState(() => {
+    try {
+      const saved = localStorage.getItem(INLINE_PHOTO_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return ["exam_photos"];
+  });
+
+  const handleInlinePhotoTypesChange = (checkedValues) => {
+    setInlinePhotoTypes(checkedValues);
+    try {
+      localStorage.setItem(
+        INLINE_PHOTO_STORAGE_KEY,
+        JSON.stringify(checkedValues),
+      );
+    } catch {}
+  };
+
   // Masked CCCD toggle state { [citizenId]: boolean }
   const [revealedCCCDs, setRevealedCCCDs] = useState({});
 
@@ -80,9 +112,11 @@ export const ExamRecordsHomePage = () => {
   const refHealthModal = useRef();
   const refExportPhotosModal = useRef();
   const setSelectedDetailRecordId = useCallback(
-    (v) => {
+    (v, defaultTab = "overview") => {
       setSelectedDetailRecordId_(v);
-      refDetailModal.current?.open();
+      if (v) {
+        refDetailModal.current?.open(defaultTab);
+      }
     },
     [setSelectedDetailRecordId_],
   );
@@ -360,10 +394,10 @@ export const ExamRecordsHomePage = () => {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-2 sm:px-4 py-3 space-y-3 pb-20">
+    <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 py-3 lg:py-4 space-y-3 pb-20">
       {/* 1. Header Bar: Session Selector & Quick Nav */}
-      <div className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex-1">
+      <div className="bg-white p-3 lg:p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex-1 lg:max-w-md">
           <div className="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">
             Phiên khám tuyển sinh
           </div>
@@ -601,8 +635,10 @@ export const ExamRecordsHomePage = () => {
             </div>
           </div>
 
-          {/* Citizen Self-Upload Stats Strip (3s polling) */}
-          <div className="bg-amber-50/50 p-2.5 rounded-xl border border-amber-200/70 space-y-1.5">
+          {/* Citizen Self-Upload & Health Exam Stats Side-by-side on Laptop */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+            {/* Citizen Self-Upload Stats Strip (3s polling) */}
+            <div className="bg-amber-50/50 p-2.5 rounded-xl border border-amber-200/70 space-y-1.5">
             <div className="flex items-center justify-between px-0.5">
               <span className="font-bold text-amber-950 uppercase tracking-wide flex items-center gap-1.5 text-xs">
                 <IdcardOutlined className="text-amber-700" />
@@ -752,30 +788,48 @@ export const ExamRecordsHomePage = () => {
               </div>
             </div>
           </div>
+          </div>
         </div>
       )}
 
-      {/* 3. Filter Chips: Priority 1 = Date & Village Chips */}
-      <div className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 space-y-2.5">
-        {/* Date chips */}
-        <div>
-          <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-            <span>Ngày khám</span>
-            {selectedDate !== "all" && (
-              <Button
-                size="small"
-                type="link"
-                onClick={() => {
-                  setSelectedDate("all");
-                  setPage(1);
-                }}
-                className="text-xs p-0 h-auto text-blue-600 hover:text-blue-700"
-              >
-                Đặt lại
-              </Button>
-            )}
+      {/* Main Content: Sticky Filter Sidebar (Left) + Citizen List (Right) on Laptop */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-start">
+        {/* 3. Filter Chips: Priority 1 = Search, Date, Village & Status Chips */}
+        <div className="lg:col-span-4 xl:col-span-3 lg:sticky lg:top-3 bg-white p-3 rounded-xl shadow-sm border border-gray-100 space-y-3">
+          {/* Search input at top for fast laptop/mobile filtering */}
+          <div>
+            <Input
+              prefix={<SearchOutlined className="text-gray-400 mr-1" />}
+              placeholder="Tìm theo họ tên, CCCD, STT..."
+              value={search}
+              allowClear
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg py-1.5"
+            />
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+
+          {/* Date chips */}
+          <div>
+            <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+              <span>Ngày khám</span>
+              {selectedDate !== "all" && (
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => {
+                    setSelectedDate("all");
+                    setPage(1);
+                  }}
+                  className="text-xs p-0 h-auto text-blue-600 hover:text-blue-700"
+                >
+                  Đặt lại
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center lg:flex-wrap gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 scrollbar-none">
             <Button
               shape="round"
               size="small"
@@ -835,7 +889,7 @@ export const ExamRecordsHomePage = () => {
               </Button>
             )}
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+          <div className="flex items-center lg:flex-wrap gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 scrollbar-none">
             <Button
               shape="round"
               size="small"
@@ -882,7 +936,7 @@ export const ExamRecordsHomePage = () => {
           <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
             Trạng thái
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+          <div className="flex items-center lg:flex-wrap gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 scrollbar-none">
             {[
               { id: "all", label: "Tất cả" },
               { id: "arrived", label: "Đã đến" },
@@ -927,27 +981,33 @@ export const ExamRecordsHomePage = () => {
           </div>
         </div>
 
-        {/* Search input */}
-        <div className="pt-1">
-          <Input
-            prefix={<SearchOutlined className="text-gray-400 mr-1" />}
-            placeholder="Tìm theo họ tên, CCCD, STT..."
-            value={search}
-            allowClear
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg py-1.5"
-          />
+        {/* Inline Photo Display Configuration (Checkboxes) */}
+        <div className="pt-2 border-t border-gray-100">
+          <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+            <PictureOutlined className="text-emerald-700" />
+            <span>Hiển thị ảnh trực tiếp trên thẻ</span>
+          </div>
+          <Checkbox.Group
+            value={inlinePhotoTypes}
+            onChange={handleInlinePhotoTypesChange}
+            className="flex flex-wrap lg:flex-col gap-y-1.5 gap-x-3"
+          >
+            {INLINE_PHOTO_OPTIONS.map((opt) => (
+              <Checkbox key={opt.value} value={opt.value} className="!m-0">
+                <span className="text-xs font-medium text-gray-700">
+                  {opt.label}
+                </span>
+              </Checkbox>
+            ))}
+          </Checkbox.Group>
         </div>
       </div>
 
       {/* 4. Citizen List Section */}
-      <div className="space-y-2">
+      <div className="lg:col-span-8 xl:col-span-9 space-y-2.5">
         <div className="flex items-center justify-between px-1 text-xs text-gray-500">
           <span>
-            Tìm thấy <b>{paginate.count}</b> công dân
+            Tìm thấy <b className="text-gray-800">{paginate.count}</b> công dân
           </span>
           <span>
             Trang {paginate.page} / {paginate.totalPages || 1}
@@ -966,7 +1026,8 @@ export const ExamRecordsHomePage = () => {
             <Empty description="Không có công dân nào phù hợp điều kiện lọc" />
           </div>
         ) : (
-          records.map((record) => {
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+            {records.map((record) => {
             const citizen = record.citizen || {};
             const isArrived = !!record.attendance?.arrived;
             const isAtStation = !!record.attendance?.atStation;
@@ -1003,20 +1064,21 @@ export const ExamRecordsHomePage = () => {
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1">
                     <span
-                      onClick={() => setSelectedDetailRecordId(record._id)}
-                      className="text-lg font-bold text-gray-900 hover:text-emerald-700 line-clamp-1 cursor-pointer"
+                      onClick={() =>
+                        setSelectedDetailRecordId(record._id, "overview")
+                      }
+                      className="text-base sm:text-lg font-bold text-gray-900 hover:text-emerald-700 line-clamp-1 cursor-pointer"
                     >
                       {citizen.fullName || "Chưa có tên"}
                     </span>
 
-                    <div className="text-lg text-gray-500 mt-0.5 flex items-center gap-2">
+                    <div className="text-xs sm:text-sm text-gray-500 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
                       <span>
-                        Năm sinh: <b>{citizen.birthDate || "---"}</b>
+                        Năm sinh: <b className="text-gray-800">{citizen.birthDate || "---"}</b>
                       </span>
-                    </div>
-
-                    <div className="text-lg text-gray-600 mt-1 flex items-center gap-1.5 font-mono">
-                      <span>CCCD: {citizen._id}</span>
+                      <span className="font-mono text-gray-600">
+                        CCCD: <b className="text-gray-800">{citizen._id}</b>
+                      </span>
                     </div>
 
                     {/* Status Tags */}
@@ -1075,7 +1137,9 @@ export const ExamRecordsHomePage = () => {
                           <Tag
                             color="green"
                             className="text-[11px] m-0 flex items-center gap-1 font-semibold cursor-pointer"
-                            onClick={() => setSelectedDetailRecordId(record._id)}
+                            onClick={() =>
+                              setSelectedDetailRecordId(record._id, "citizen_docs")
+                            }
                           >
                             <CheckCircleFilled /> Đã duyệt HS ({citizenDocsCount} ảnh)
                           </Tag>
@@ -1083,7 +1147,9 @@ export const ExamRecordsHomePage = () => {
                           <Tag
                             color="orange"
                             className="text-[11px] m-0 flex items-center gap-1 font-semibold cursor-pointer"
-                            onClick={() => setSelectedDetailRecordId(record._id)}
+                            onClick={() =>
+                              setSelectedDetailRecordId(record._id, "citizen_docs")
+                            }
                           >
                             <BellOutlined /> TN mới up ({citizenDocsCount} ảnh)
                           </Tag>
@@ -1094,7 +1160,9 @@ export const ExamRecordsHomePage = () => {
                         <Tag
                           color="purple"
                           className="text-[11px] m-0 flex items-center gap-1 font-semibold cursor-pointer"
-                          onClick={() => setSelectedDetailRecordId(record._id)}
+                          onClick={() =>
+                            setSelectedDetailRecordId(record._id, "tattoos")
+                          }
                         >
                           <HighlightOutlined /> Hình xăm ({tattooCount} ảnh)
                         </Tag>
@@ -1165,7 +1233,9 @@ export const ExamRecordsHomePage = () => {
                       </Image.PreviewGroup>
                     ) : (
                       <div
-                        onClick={() => setSelectedDetailRecordId(record._id)}
+                        onClick={() =>
+                          setSelectedDetailRecordId(record._id, "photos")
+                        }
                         className="cursor-pointer text-center text-gray-300 w-full h-full flex flex-col items-center justify-center hover:bg-gray-200/50 transition-colors"
                         title="Chưa có ảnh, bấm để xem chi tiết"
                       >
@@ -1176,52 +1246,241 @@ export const ExamRecordsHomePage = () => {
                   </div>
                 </div>
 
-                {/* New Image Upload Section with 2 buttons */}
-                <div className="bg-gray-50/80 p-2 rounded-lg border border-gray-100 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] text-gray-500">
-                    <span className="font-semibold text-gray-700 flex items-center gap-1">
-                      <CameraOutlined className="text-emerald-700" /> Tải ảnh
-                      khám tuyển:
-                    </span>
+                {/* Configurable Inline Photos Sections (Grid 3) */}
+                {inlinePhotoTypes.includes("exam_photos") && (
+                  <div className="bg-gray-50/80 p-2 rounded-lg border border-gray-100 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-gray-500">
+                      <span className="font-semibold text-gray-700 flex items-center gap-1">
+                        <CameraOutlined className="text-emerald-700" /> Ảnh khám
+                        sơ tuyển ({photoCount}):
+                      </span>
+                      {photoCount > 0 && (
+                        <span
+                          onClick={() =>
+                            setSelectedDetailRecordId(record._id, "photos")
+                          }
+                          className="text-blue-600 hover:underline text-[11px] cursor-pointer"
+                        >
+                          Quản lý ({photoCount})
+                        </span>
+                      )}
+                    </div>
+
                     {photoCount > 0 && (
+                      <Image.PreviewGroup
+                        items={(record.activePhotos || []).map(
+                          (p) =>
+                            `/v1/api/exam-records/${record._id}/photos/${p.id}`,
+                        )}
+                      >
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(record.activePhotos || []).map((photo) => (
+                            <div
+                              key={photo.id}
+                              className={`relative aspect-[3/4] rounded-md overflow-hidden border bg-black/5 ${
+                                photo.isPrimary
+                                  ? "border-amber-400 ring-1 ring-amber-400/50"
+                                  : "border-gray-200"
+                              }`}
+                            >
+                              <Image
+                                src={`/v1/api/exam-records/${record._id}/photos/${photo.id}`}
+                                alt={citizen.fullName || "Ảnh khám"}
+                                width="100%"
+                                height="100%"
+                                className="!w-full !h-full !object-cover"
+                                rootClassName="w-full h-full flex items-center justify-center"
+                                preview={{
+                                  mask: (
+                                    <div className="text-[10px] text-white font-medium">
+                                      Xem
+                                    </div>
+                                  ),
+                                }}
+                              />
+                              {photo.isPrimary && (
+                                <div className="absolute top-1 left-1 bg-amber-500 text-white text-[9px] font-bold px-1 py-0.5 rounded flex items-center gap-0.5 pointer-events-none z-10">
+                                  <StarFilled className="text-[8px]" /> Chính
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </Image.PreviewGroup>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="primary"
+                        size="small"
+                        icon={<CameraOutlined />}
+                        onClick={() => handleTriggerCamera(record._id)}
+                        loading={
+                          uploadingRecordId === record._id &&
+                          uploadSource === "camera"
+                        }
+                        className="btn-army text-xs font-semibold"
+                      >
+                        Chụp ảnh máy
+                      </Button>
+
+                      <Button
+                        size="small"
+                        icon={<PictureOutlined />}
+                        onClick={() => handleTriggerLibrary(record._id)}
+                        loading={
+                          uploadingRecordId === record._id &&
+                          uploadSource === "library"
+                        }
+                        className="text-xs font-semibold text-gray-700 hover:text-emerald-700 hover:border-emerald-700"
+                      >
+                        Chọn từ thư viện
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {inlinePhotoTypes.includes("citizen_docs") && (
+                  <div className="bg-amber-50/50 p-2 rounded-lg border border-amber-200/70 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-amber-900 flex items-center gap-1">
+                        <IdcardOutlined className="text-amber-600" /> Hồ sơ TN
+                        tải lên ({citizenDocsCount}):
+                      </span>
                       <span
-                        onClick={() => setSelectedDetailRecordId(record._id)}
+                        onClick={() =>
+                          setSelectedDetailRecordId(record._id, "citizen_docs")
+                        }
                         className="text-blue-600 hover:underline text-[11px] cursor-pointer"
                       >
-                        Đã có {photoCount} ảnh
+                        Xem / Duyệt
                       </span>
+                    </div>
+
+                    {citizenDocsCount === 0 ? (
+                      <div className="text-[11px] text-gray-400 text-center py-2 bg-white/60 rounded border border-dashed border-amber-200">
+                        Chưa có ảnh hồ sơ thanh niên tải lên
+                      </div>
+                    ) : (
+                      <Image.PreviewGroup
+                        items={(record.activeCitizenDocuments || []).map(
+                          (d) =>
+                            `/v1/api/exam-records/${record._id}/citizen-documents/${d.id}`,
+                        )}
+                      >
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(record.activeCitizenDocuments || []).map((doc) => {
+                            const docLabel =
+                              doc.category === "degree_other"
+                                ? doc.customLabel || "Bằng khác"
+                                : CATEGORY_LABELS[doc.category] || doc.category;
+                            return (
+                              <div
+                                key={doc.id}
+                                className={`relative rounded-md overflow-hidden border bg-white flex flex-col ${
+                                  doc.isPrimary
+                                    ? "border-amber-400 ring-1 ring-amber-400/50"
+                                    : "border-gray-200"
+                                }`}
+                              >
+                                <div className="aspect-[4/3] w-full bg-gray-100 overflow-hidden flex items-center justify-center relative">
+                                  <Image
+                                    src={`/v1/api/exam-records/${record._id}/citizen-documents/${doc.id}`}
+                                    alt={docLabel}
+                                    width="100%"
+                                    height="100%"
+                                    className="!w-full !h-full !object-cover"
+                                    rootClassName="w-full h-full flex items-center justify-center"
+                                    preview={{
+                                      mask: (
+                                        <div className="text-[10px] text-white font-medium">
+                                          Xem
+                                        </div>
+                                      ),
+                                    }}
+                                  />
+                                  {doc.isPrimary && (
+                                    <div className="absolute top-0.5 left-0.5 bg-amber-500 text-white text-[8px] font-bold px-1 rounded pointer-events-none z-10">
+                                      Chính
+                                    </div>
+                                  )}
+                                </div>
+                                <div
+                                  className="px-1 py-0.5 text-[9px] text-gray-700 font-medium truncate bg-white border-t border-gray-100 text-center"
+                                  title={docLabel}
+                                >
+                                  {docLabel}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </Image.PreviewGroup>
                     )}
                   </div>
+                )}
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      type="primary"
-                      size="middle"
-                      icon={<CameraOutlined />}
-                      onClick={() => handleTriggerCamera(record._id)}
-                      loading={
-                        uploadingRecordId === record._id &&
-                        uploadSource === "camera"
-                      }
-                      className="btn-army text-xs font-semibold"
-                    >
-                      Chụp ảnh máy
-                    </Button>
+                {inlinePhotoTypes.includes("tattoo_photos") && (
+                  <div className="bg-purple-50/50 p-2 rounded-lg border border-purple-200/70 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-purple-900 flex items-center gap-1">
+                        <HighlightOutlined className="text-purple-600" /> Ảnh
+                        hình xăm ({tattooCount}):
+                      </span>
+                      <span
+                        onClick={() =>
+                          setSelectedDetailRecordId(record._id, "tattoos")
+                        }
+                        className="text-purple-700 hover:underline text-[11px] cursor-pointer font-medium"
+                      >
+                        Thêm / Quản lý
+                      </span>
+                    </div>
 
-                    <Button
-                      size="middle"
-                      icon={<PictureOutlined />}
-                      onClick={() => handleTriggerLibrary(record._id)}
-                      loading={
-                        uploadingRecordId === record._id &&
-                        uploadSource === "library"
-                      }
-                      className="text-xs font-semibold text-gray-700 hover:text-emerald-700 hover:border-emerald-700"
-                    >
-                      Chọn từ thư viện
-                    </Button>
+                    {tattooCount === 0 ? (
+                      <div className="text-[11px] text-gray-400 text-center py-2 bg-white/60 rounded border border-dashed border-purple-200">
+                        Chưa có ảnh hình xăm
+                      </div>
+                    ) : (
+                      <Image.PreviewGroup
+                        items={(record.activeTattooPhotos || []).map(
+                          (t) =>
+                            `/v1/api/exam-records/${record._id}/tattoo-photos/${t.id}`,
+                        )}
+                      >
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(record.activeTattooPhotos || []).map((tp) => (
+                            <div
+                              key={tp.id}
+                              className="relative rounded-md overflow-hidden border border-purple-200 bg-white flex flex-col"
+                            >
+                              <div className="aspect-[4/3] w-full bg-gray-100 overflow-hidden flex items-center justify-center">
+                                <Image
+                                  src={`/v1/api/exam-records/${record._id}/tattoo-photos/${tp.id}`}
+                                  alt={tp.label || "Hình xăm"}
+                                  width="100%"
+                                  height="100%"
+                                  className="!w-full !h-full !object-cover"
+                                  rootClassName="w-full h-full flex items-center justify-center"
+                                  preview={{
+                                    mask: (
+                                      <div className="text-[10px] text-white font-medium">
+                                        Xem
+                                      </div>
+                                    ),
+                                  }}
+                                />
+                              </div>
+                              <div className="px-1 py-0.5 text-[9px] text-purple-900 font-medium truncate bg-white border-t border-purple-100 text-center">
+                                {tp.label || `Hình xăm ${tp.slotIndex || 1}`}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </Image.PreviewGroup>
+                    )}
                   </div>
-                </div>
+                )}
 
                 {/* Bottom Row: Quick Action Buttons for Attendance, Station, Health & Detail */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-gray-100">
@@ -1285,22 +1544,30 @@ export const ExamRecordsHomePage = () => {
                 </div>
               </div>
             );
-          })
+          })}
+          </div>
         )}
 
         {/* Pagination */}
-        {paginate.totalPages > 1 && (
+        {paginate.count > 0 && (
           <div className="flex justify-center pt-2">
             <Pagination
               current={page}
               pageSize={perPage}
               total={paginate.count}
-              onChange={(p) => setPage(p)}
-              showSizeChanger={false}
+              onChange={(p, size) => {
+                setPage(p);
+                if (size && size !== perPage) {
+                  setPerPage(size);
+                }
+              }}
+              showSizeChanger
+              pageSizeOptions={["20", "40", "60"]}
               size="small"
             />
           </div>
         )}
+      </div>
       </div>
 
       {/* Hidden file inputs for direct camera & photo library upload */}

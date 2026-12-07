@@ -423,7 +423,7 @@ export const CitizenSelfUploadPage = () => {
     <div className="min-h-screen bg-gray-50 pb-16">
       {/* Top Banner */}
       <div className="bg-gradient-to-r from-[#18392B] to-[#23533F] text-white px-4 py-4 shadow-md">
-        <div className="max-w-xl mx-auto flex items-center gap-3">
+        <div className="max-w-4xl mx-auto flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-xl shrink-0">
             <IdcardOutlined />
           </div>
@@ -438,10 +438,10 @@ export const CitizenSelfUploadPage = () => {
         </div>
       </div>
 
-      <div className="max-w-xl mx-auto px-3 py-4 space-y-4">
+      <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 space-y-4">
         {/* Step 1: CCCD Input Form */}
         {!profileData ? (
-          <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-4">
+          <div className="max-w-md mx-auto bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-4">
             <div className="text-center space-y-1">
               <div className="w-12 h-12 mx-auto rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center text-2xl">
                 <UserOutlined />
@@ -584,7 +584,13 @@ export const CitizenSelfUploadPage = () => {
                 <div className="text-xs font-bold text-gray-800 uppercase tracking-wide border-l-4 border-emerald-700 pl-2">
                   {group.title}
                 </div>
-                <div className="space-y-2.5">
+                <div
+                  className={`grid grid-cols-1 ${
+                    group.slots.length === 2
+                      ? "md:grid-cols-2"
+                      : "md:grid-cols-3"
+                  } gap-3`}
+                >
                   {group.slots.map((slot) => (
                     <DocumentSlotCard
                       key={slot.slotKey}
@@ -621,7 +627,7 @@ export const CitizenSelfUploadPage = () => {
                 </Button>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {otherSlots.map((slotKey, index) => (
                   <DocumentSlotCard
                     key={slotKey}
