@@ -34,6 +34,7 @@ import {
   updateCitizenSelfNotePublic,
 } from "../../services/index";
 import { FIXED_DOCUMENT_GROUPS } from "../../constants/documentCategories";
+import { BASE_URL } from "@config/axios";
 
 const { TextArea } = Input;
 
@@ -110,12 +111,12 @@ const DocumentSlotCard = ({
       {hasPhotos && (
         <Image.PreviewGroup
           items={sortedPhotos.map(
-            (p) => `/v1/api/exam-records/${recordId}/citizen-documents/${p.id}`
+            (p) => `${BASE_URL}v1/api/exam-records/${recordId}/citizen-documents/${p.id}`
           )}
         >
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
             {sortedPhotos.map((photo) => {
-              const photoUrl = `/v1/api/exam-records/${recordId}/citizen-documents/${photo.id}`;
+              const photoUrl = `${BASE_URL}v1/api/exam-records/${recordId}/citizen-documents/${photo.id}`;
               const isPrimary = !!photo.isPrimary;
               return (
                 <div

@@ -55,6 +55,7 @@ import CitizenDetailModal from "../components/CitizenDetailModal";
 import HealthExamModal from "../components/HealthExamModal";
 import ExportPhotosModal from "../components/ExportPhotosModal";
 import { CATEGORY_LABELS } from "../constants/documentCategories";
+import { BASE_URL } from "@config/axios";
 
 const INLINE_PHOTO_STORAGE_KEY = "nvqs_inline_photo_types";
 const INLINE_PHOTO_OPTIONS = [
@@ -1220,11 +1221,11 @@ export const ExamRecordsHomePage = () => {
                       <Image.PreviewGroup
                         items={(record.activePhotos || [primaryPhoto]).map(
                           (p) =>
-                            `/v1/api/exam-records/${record._id}/photos/${p.id}`,
+                            `${BASE_URL}v1/api/exam-records/${record._id}/photos/${p.id}`,
                         )}
                       >
                         <Image
-                          src={`/v1/api/exam-records/${record._id}/photos/${primaryPhoto.id}`}
+                          src={`${BASE_URL}v1/api/exam-records/${record._id}/photos/${primaryPhoto.id}`}
                           alt={citizen.fullName || "Ảnh chính"}
                           width="100%"
                           height="100%"
@@ -1278,7 +1279,7 @@ export const ExamRecordsHomePage = () => {
                       <Image.PreviewGroup
                         items={(record.activePhotos || []).map(
                           (p) =>
-                            `/v1/api/exam-records/${record._id}/photos/${p.id}`,
+                            `${BASE_URL}v1/api/exam-records/${record._id}/photos/${p.id}`,
                         )}
                       >
                         <div className="grid grid-cols-3 gap-1.5">
@@ -1292,7 +1293,7 @@ export const ExamRecordsHomePage = () => {
                               }`}
                             >
                               <Image
-                                src={`/v1/api/exam-records/${record._id}/photos/${photo.id}`}
+                                src={`${BASE_URL}v1/api/exam-records/${record._id}/photos/${photo.id}`}
                                 alt={citizen.fullName || "Ảnh khám"}
                                 width="100%"
                                 height="100%"
@@ -1373,7 +1374,7 @@ export const ExamRecordsHomePage = () => {
                       <Image.PreviewGroup
                         items={(record.activeCitizenDocuments || []).map(
                           (d) =>
-                            `/v1/api/exam-records/${record._id}/citizen-documents/${d.id}`,
+                            `${BASE_URL}v1/api/exam-records/${record._id}/citizen-documents/${d.id}`,
                         )}
                       >
                         <div className="grid grid-cols-3 gap-1.5">
@@ -1393,7 +1394,7 @@ export const ExamRecordsHomePage = () => {
                               >
                                 <div className="aspect-[4/3] w-full bg-gray-100 overflow-hidden flex items-center justify-center relative">
                                   <Image
-                                    src={`/v1/api/exam-records/${record._id}/citizen-documents/${doc.id}`}
+                                    src={`${BASE_URL}v1/api/exam-records/${record._id}/citizen-documents/${doc.id}`}
                                     alt={docLabel}
                                     width="100%"
                                     height="100%"
@@ -1453,7 +1454,7 @@ export const ExamRecordsHomePage = () => {
                       <Image.PreviewGroup
                         items={(record.activeTattooPhotos || []).map(
                           (t) =>
-                            `/v1/api/exam-records/${record._id}/tattoo-photos/${t.id}`,
+                            `${BASE_URL}v1/api/exam-records/${record._id}/tattoo-photos/${t.id}`,
                         )}
                       >
                         <div className="grid grid-cols-3 gap-1.5">
@@ -1464,7 +1465,7 @@ export const ExamRecordsHomePage = () => {
                             >
                               <div className="aspect-[4/3] w-full bg-gray-100 overflow-hidden flex items-center justify-center">
                                 <Image
-                                  src={`/v1/api/exam-records/${record._id}/tattoo-photos/${tp.id}`}
+                                  src={`${BASE_URL}v1/api/exam-records/${record._id}/tattoo-photos/${tp.id}`}
                                   alt={tp.label || "Hình xăm"}
                                   width="100%"
                                   height="100%"

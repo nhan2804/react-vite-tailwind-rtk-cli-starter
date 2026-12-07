@@ -47,6 +47,7 @@ import useDeletePhoto from "../hooks/mutate/useDeletePhoto";
 import useGetAuditLog from "@modules/audit-logs/hooks/query/useGetAuditLog";
 import HealthExamModal from "./HealthExamModal";
 import { CATEGORY_LABELS } from "../constants/documentCategories";
+import { BASE_URL } from "@config/axios";
 
 const { TextArea } = Input;
 
@@ -581,12 +582,12 @@ export const CitizenDetailModal = ({ recordId, onClose }, ref) => {
           ) : (
             <Image.PreviewGroup
               items={activePhotos.map(
-                (p) => `/v1/api/exam-records/${record._id}/photos/${p.id}`,
+                (p) => `${BASE_URL}v1/api/exam-records/${record._id}/photos/${p.id}`,
               )}
             >
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
                 {activePhotos.map((photo) => {
-                  const photoUrl = `/v1/api/exam-records/${record._id}/photos/${photo.id}`;
+                  const photoUrl = `${BASE_URL}v1/api/exam-records/${record._id}/photos/${photo.id}`;
                   const isPrimary = !!photo.isPrimary;
 
                   return (
@@ -779,12 +780,12 @@ export const CitizenDetailModal = ({ recordId, onClose }, ref) => {
                   <Image.PreviewGroup
                     items={group.photos.map(
                       (p) =>
-                        `/v1/api/exam-records/${record._id}/citizen-documents/${p.id}`,
+                        `${BASE_URL}v1/api/exam-records/${record._id}/citizen-documents/${p.id}`,
                     )}
                   >
                     <div className="grid grid-cols-3 gap-2">
                       {group.photos.map((docPhoto) => {
-                        const docUrl = `/v1/api/exam-records/${record._id}/citizen-documents/${docPhoto.id}`;
+                        const docUrl = `${BASE_URL}v1/api/exam-records/${record._id}/citizen-documents/${docPhoto.id}`;
                         const isPrimary = !!docPhoto.isPrimary;
                         return (
                           <div
@@ -899,12 +900,12 @@ export const CitizenDetailModal = ({ recordId, onClose }, ref) => {
                       <Image.PreviewGroup
                         items={slotPhotos.map(
                           (p) =>
-                            `/v1/api/exam-records/${record._id}/tattoo-photos/${p.id}`,
+                            `${BASE_URL}v1/api/exam-records/${record._id}/tattoo-photos/${p.id}`,
                         )}
                       >
                         <div className="space-y-1.5">
                           {slotPhotos.map((tp) => {
-                            const tpUrl = `/v1/api/exam-records/${record._id}/tattoo-photos/${tp.id}`;
+                            const tpUrl = `${BASE_URL}v1/api/exam-records/${record._id}/tattoo-photos/${tp.id}`;
                             return (
                               <div
                                 key={tp.id}

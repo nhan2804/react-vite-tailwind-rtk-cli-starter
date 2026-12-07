@@ -34,6 +34,7 @@ import useUploadPhoto from "../../hooks/mutate/useUploadPhoto";
 import useSetPrimaryPhoto from "../../hooks/mutate/useSetPrimaryPhoto";
 import useDeletePhoto from "../../hooks/mutate/useDeletePhoto";
 import useGetAuditLog from "@modules/audit-logs/hooks/query/useGetAuditLog";
+import { BASE_URL } from "@config/axios";
 
 const { TextArea } = Input;
 
@@ -396,7 +397,7 @@ export const CitizenDetailPage = () => {
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {activePhotos.map((photo) => {
-              const photoUrl = `/v1/api/exam-records/${record._id}/photos/${photo.id}`;
+              const photoUrl = `${BASE_URL}v1/api/exam-records/${record._id}/photos/${photo.id}`;
               const isPrimary = !!photo.isPrimary;
 
               return (

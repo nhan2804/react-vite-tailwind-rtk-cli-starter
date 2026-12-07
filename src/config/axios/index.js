@@ -2,6 +2,12 @@ import { logout } from "@modules/auth/slices";
 import axios from "axios";
 import { store } from "@app/store";
 const getDynamicBaseUrl = () => {
+  if (typeof window !== "undefined" && window.location.hostname) {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "nvqs2027.hexfault.dev") {
+      return "https://nvqs2027-api.hexfault.dev/";
+    }
+  }
   if (
     import.meta.env.VITE_BE_URL &&
     !import.meta.env.VITE_BE_URL.includes("localhost")

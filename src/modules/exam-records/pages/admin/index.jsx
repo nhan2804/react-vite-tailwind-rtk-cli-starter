@@ -38,6 +38,7 @@ import useExecuteImportCitizen from "@modules/citizens/hooks/mutate/useExecuteIm
 import useGetDeletedPhotos from "../../hooks/query/useGetDeletedPhotos";
 import useRestorePhoto from "../../hooks/mutate/useRestorePhoto";
 import useGetAuditLog from "@modules/audit-logs/hooks/query/useGetAuditLog";
+import { BASE_URL } from "@config/axios";
 
 export const AdminManagementPage = () => {
   const navigate = useNavigate();
@@ -528,7 +529,7 @@ export const AdminManagementPage = () => {
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {deletedPhotos.map((item) => {
-                        const trashUrl = `/v1/api/exam-records/${item.recordId}/photos/${item.photo.id}/trash`;
+                        const trashUrl = `${BASE_URL}v1/api/exam-records/${item.recordId}/photos/${item.photo.id}/trash`;
 
                         return (
                           <div
