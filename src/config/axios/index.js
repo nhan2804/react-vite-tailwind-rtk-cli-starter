@@ -4,8 +4,12 @@ import { store } from "@app/store";
 const getDynamicBaseUrl = () => {
   if (typeof window !== "undefined" && window.location.hostname) {
     const host = window.location.hostname.toLowerCase();
-    if (host === "nvqs2027.hexfault.dev") {
+    if (host === "nvqs2027.hexfault.dev" || host === "www.nvqs2027.hexfault.dev") {
       return "https://nvqs2027-api.hexfault.dev/";
+    }
+    if (host.endsWith(".hexfault.dev")) {
+      const sub = host.replace(/^www\./, "").replace(/\.hexfault\.dev$/, "");
+      return `https://${sub.endsWith("-api") ? sub : `${sub}-api`}.hexfault.dev/`;
     }
   }
   if (
@@ -22,7 +26,7 @@ const getDynamicBaseUrl = () => {
   return "http://localhost:4003/";
 };
 let BASE_URL = getDynamicBaseUrl();
-let BASE_URL_LOGS = "http://localhost:4003/";
+let BASE_URL_LOGS = BASE_URL;
 let BASE_URL_EMBED = "http://localhost:8000/";
 let BASE_URL_WS = "http://localhost:5000/";
 let BASE_URL_JS_EMBED = "http://localhost:5000/";
@@ -45,6 +49,10 @@ export const axiosLogs = axios.create({ baseURL: `${BASE_URL_LOGS}v1/api` });
 export const configAxios = () => {
   axios.interceptors.request.use(
     (config) => {
+      const dynamicBase = `${getDynamicBaseUrl()}v1/api`;
+      if (!config.baseURL || config.baseURL.includes(":4003")) {
+        config.baseURL = dynamicBase;
+      }
       if (!config.headers.Authorization) {
         const token = store.getState().auth?.token;
         if (token) {
