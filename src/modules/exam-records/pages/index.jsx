@@ -78,8 +78,16 @@ export const ExamRecordsHomePage = () => {
   const [selectedVillage, setSelectedVillage] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all"); // 'all' | 'arrived' | 'not_arrived' | 'photographed' | 'not_photographed'
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(20);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   // Configurable inline photo types shown on each citizen card (default: Ảnh khám sơ tuyển)
   const [inlinePhotoTypes, setInlinePhotoTypes] = useState(() => {
@@ -158,7 +166,7 @@ export const ExamRecordsHomePage = () => {
       scheduledDate: selectedDate,
       village: selectedVillage,
       status: selectedStatus,
-      search,
+      search: debouncedSearch,
       page,
       perPage,
     }),
@@ -167,7 +175,7 @@ export const ExamRecordsHomePage = () => {
       selectedDate,
       selectedVillage,
       selectedStatus,
-      search,
+      debouncedSearch,
       page,
       perPage,
     ],
