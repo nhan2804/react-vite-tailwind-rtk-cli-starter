@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useCallback } from "react";
+import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Input,
@@ -12,6 +12,8 @@ import {
   Pagination,
   Modal,
   Image,
+  Switch,
+  Slider,
 } from "antd";
 import {
   SearchOutlined,
@@ -30,13 +32,22 @@ import {
   CloseCircleFilled,
   FileExcelOutlined,
   FileZipOutlined,
+  EnvironmentOutlined,
+  IdcardOutlined,
+  BellOutlined,
+  LinkOutlined,
+  SoundOutlined,
+  AudioMutedOutlined,
+  HighlightOutlined,
 } from "@ant-design/icons";
 import { toast } from "react-toastify";
 import useSelectedSession from "@modules/exam-sessions/hooks/useSelectedSession";
 import useGetExamRecord from "../hooks/query/useGetExamRecord";
 import useGetExamRecordSummary from "../hooks/query/useGetExamRecordSummary";
 import useUpdateAttendance from "../hooks/mutate/useUpdateAttendance";
+import useUpdateCitizenUploadCheck from "../hooks/mutate/useUpdateCitizenUploadCheck";
 import useUploadPhoto from "../hooks/mutate/useUploadPhoto";
+import useTtsCaller, { DEFAULT_TTS_TEMPLATE } from "../hooks/useTtsCaller";
 import { exportHealthExamExcel } from "../services/index";
 import CitizenDetailModal from "../components/CitizenDetailModal";
 import HealthExamModal from "../components/HealthExamModal";
@@ -80,17 +91,33 @@ export const ExamRecordsHomePage = () => {
     setRevealedCCCDs((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  // 1. Fetch summary stats & distinct chips with 10s polling
+  // 1. Fetch summary stats & distinct chips with 3s polling to detect new citizen uploads
   const {
     data: summary,
     isLoading: isSummaryLoading,
     refetch: refetchSummary,
   } = useGetExamRecordSummary(
     { sessionId, scheduledDate: selectedDate, village: selectedVillage },
-    { refetchInterval: 10000, enabled: !!sessionId },
+    { refetchInterval: 3000, enabled: !!sessionId },
   );
 
-  // 2. Fetch records list with 5s polling for multi-operator sync
+  // Notify admin in real-time when a citizen uploads new document photos/note
+  const lastSeenCitizenUploadRef = useRef(null);
+  useEffect(() => {
+    const latestTs = summary?.latestCitizenUploadAt;
+    if (!latestTs) return;
+    if (
+      lastSeenCitizenUploadRef.current &&
+      latestTs !== lastSeenCitizenUploadRef.current
+    ) {
+      toast.info("Có thanh niên vừa tải lên dữ liệu/ảnh hồ sơ mới!", {
+        toastId: `citizen-upload-${latestTs}`,
+      });
+    }
+    lastSeenCitizenUploadRef.current = latestTs;
+  }, [summary?.latestCitizenUploadAt]);
+
+  // 2. Fetch records list with 3s polling for multi-operator & citizen upload sync
   const queryParams = useMemo(
     () => ({
       sessionId,
@@ -118,7 +145,7 @@ export const ExamRecordsHomePage = () => {
     isFetching,
     refetch: refetchRecords,
   } = useGetExamRecord(queryParams, {
-    refetchInterval: 5000,
+    refetchInterval: 3000,
     enabled: !!sessionId,
   });
 
@@ -128,7 +155,57 @@ export const ExamRecordsHomePage = () => {
   // Mutations
   const { mutate: updateAttendance, isLoading: isUpdatingAttendance } =
     useUpdateAttendance();
+  const { mutate: updateCitizenUploadCheck, isLoading: isUpdatingCitizenCheck } =
+    useUpdateCitizenUploadCheck();
   const { mutate: uploadPhoto } = useUploadPhoto();
+
+  // Text-to-Speech (TTS) caller
+  const {
+    autoCallNext,
+    setAutoCallNext,
+    template: ttsTemplate,
+    setTemplate: setTtsTemplate,
+    rate: ttsRate,
+    setRate: setTtsRate,
+    voiceURI: ttsVoiceURI,
+    setVoiceURI: setTtsVoiceURI,
+    voices: ttsVoices,
+    isSpeaking,
+    speakText,
+    speakCitizen,
+    stopSpeaking,
+  } = useTtsCaller();
+  const [isTtsSettingsOpen, setIsTtsSettingsOpen] = useState(false);
+
+  const findNextCitizenToCall = useCallback(
+    (excludeId = null) => {
+      if (!records || records.length === 0) return null;
+      if (excludeId) {
+        const currentIdx = records.findIndex((r) => r._id === excludeId);
+        if (currentIdx !== -1) {
+          for (let i = currentIdx + 1; i < records.length; i++) {
+            if (!records[i].attendance?.arrived) {
+              return records[i];
+            }
+          }
+        }
+      }
+      return (
+        records.find((r) => r._id !== excludeId && !r.attendance?.arrived) ||
+        null
+      );
+    },
+    [records],
+  );
+
+  const handleCallNextCitizen = () => {
+    const nextRec = findNextCitizenToCall();
+    if (!nextRec) {
+      toast.info("Không còn thanh niên nào chưa điểm danh trong trang hiện tại");
+      return;
+    }
+    speakCitizen(nextRec);
+  };
 
   // Hidden inputs & state for inline camera capture & photo library selection
   const cameraInputRef = useRef(null);
@@ -188,7 +265,37 @@ export const ExamRecordsHomePage = () => {
         },
       });
     } else {
-      updateAttendance({ id: record._id, arrived: true });
+      updateAttendance(
+        { id: record._id, arrived: true },
+        {
+          onSuccess: () => {
+            if (autoCallNext) {
+              const nextRec = findNextCitizenToCall(record._id);
+              if (nextRec) {
+                speakCitizen(nextRec);
+              }
+            }
+          },
+        },
+      );
+    }
+  };
+
+  const handleToggleAtStation = (record) => {
+    const isAtStation = !!record.attendance?.atStation;
+    if (isAtStation) {
+      Modal.confirm({
+        title: "Hủy trạng thái đã lên trạm?",
+        content: `Bạn có chắc muốn hủy trạng thái "Đã lên trạm" cho công dân ${record.citizen?.fullName || ""}?`,
+        okText: "Hủy lên trạm",
+        okType: "danger",
+        cancelText: "Đóng",
+        onOk: () => {
+          updateAttendance({ id: record._id, atStation: false });
+        },
+      });
+    } else {
+      updateAttendance({ id: record._id, atStation: true });
     }
   };
 
@@ -305,6 +412,22 @@ export const ExamRecordsHomePage = () => {
             Xuất Excel Khám sức khỏe
           </Button>
           <Button
+            icon={<LinkOutlined />}
+            onClick={() => {
+              const url = `${window.location.origin}/self-upload`;
+              if (navigator.clipboard) {
+                navigator.clipboard.writeText(url);
+                toast.success(`Đã sao chép link tự tải hồ sơ: ${url}`);
+              } else {
+                window.open(url, "_blank");
+              }
+            }}
+            title="Sao chép link cổng tự tải ảnh cho thanh niên"
+            className="text-xs font-medium text-blue-700 border-blue-300"
+          >
+            Link TN tự tải
+          </Button>
+          <Button
             icon={<ReloadOutlined spin={isFetching} />}
             onClick={() => {
               refetchRecords();
@@ -323,7 +446,7 @@ export const ExamRecordsHomePage = () => {
       {/* 2. Session Summary Stats Cards */}
       {currentSession && summary && (
         <div className="space-y-2">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div className="bg-gradient-to-br from-blue-50 to-blue-100/50 p-2.5 rounded-xl border border-blue-200/60 text-center">
               <div className="text-[11px] text-blue-700 font-medium">
                 Tổng công dân
@@ -365,6 +488,34 @@ export const ExamRecordsHomePage = () => {
             <div
               onClick={() =>
                 setSelectedStatus(
+                  selectedStatus === "at_station" ? "all" : "at_station",
+                )
+              }
+              className={`cursor-pointer p-2.5 rounded-xl border text-center transition-all ${
+                selectedStatus === "at_station"
+                  ? "bg-cyan-100 border-cyan-500 shadow-sm"
+                  : "bg-cyan-50/70 border-cyan-200/60 hover:bg-cyan-100/50"
+              }`}
+            >
+              <div className="text-[11px] text-cyan-800 font-medium">
+                Đã lên trạm
+              </div>
+              <div className="text-xl font-bold text-cyan-900 mt-0.5">
+                {summary.atStationCount || 0}
+              </div>
+              <div className="text-[10px] text-cyan-700 mt-0.5">
+                {summary.totalCitizens
+                  ? Math.round(
+                      (summary.atStationCount / summary.totalCitizens) * 100,
+                    )
+                  : 0}
+                %
+              </div>
+            </div>
+
+            <div
+              onClick={() =>
+                setSelectedStatus(
                   selectedStatus === "photographed" ? "all" : "photographed",
                 )
               }
@@ -382,6 +533,154 @@ export const ExamRecordsHomePage = () => {
               </div>
               <div className="text-[10px] text-indigo-600 mt-0.5">
                 Chưa chụp: {summary.notPhotographedCount || 0}
+              </div>
+            </div>
+          </div>
+
+          {/* Text-to-Speech (TTS) Auto-Call Control Bar */}
+          <div className="bg-blue-50/60 p-2.5 rounded-xl border border-blue-200/80 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center text-sm shrink-0">
+                <SoundOutlined />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-blue-950 leading-tight">
+                  Gọi loa tự động (Text-to-Speech)
+                </div>
+                <div className="text-[10px] text-blue-700">
+                  {autoCallNext
+                    ? "Tự động gọi người tiếp theo sau khi điểm danh"
+                    : "Đang tắt tự động — chỉ gọi khi bấm nút"}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-lg border border-blue-200">
+                <span className="text-[11px] font-medium text-gray-700">
+                  Tự động:
+                </span>
+                <Switch
+                  size="small"
+                  checked={autoCallNext}
+                  onChange={setAutoCallNext}
+                />
+              </div>
+
+              <Button
+                size="small"
+                type="primary"
+                icon={<SoundOutlined />}
+                onClick={handleCallNextCitizen}
+                className="text-xs font-semibold bg-blue-600 hover:bg-blue-700 border-blue-600"
+              >
+                Gọi người tiếp theo
+              </Button>
+
+              {isSpeaking && (
+                <Button
+                  size="small"
+                  danger
+                  icon={<AudioMutedOutlined />}
+                  onClick={stopSpeaking}
+                  className="text-xs font-semibold"
+                >
+                  Dừng
+                </Button>
+              )}
+
+              <Button
+                size="small"
+                icon={<SettingOutlined />}
+                onClick={() => setIsTtsSettingsOpen(true)}
+                title="Cấu hình mẫu câu & giọng đọc"
+                className="text-xs"
+              >
+                Mẫu câu
+              </Button>
+            </div>
+          </div>
+
+          {/* Citizen Self-Upload Stats Strip (3s polling) */}
+          <div className="bg-amber-50/50 p-2.5 rounded-xl border border-amber-200/70 space-y-1.5">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="font-bold text-amber-950 uppercase tracking-wide flex items-center gap-1.5 text-xs">
+                <IdcardOutlined className="text-amber-700" />
+                Hồ sơ thanh niên tự tải lên
+              </span>
+              <span className="text-[10px] text-amber-700 font-medium">
+                Tự động cập nhật mỗi 3s
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div
+                onClick={() =>
+                  setSelectedStatus(
+                    selectedStatus === "citizen_uploaded"
+                      ? "all"
+                      : "citizen_uploaded",
+                  )
+                }
+                className={`cursor-pointer p-2 rounded-xl border flex items-center justify-between transition-all ${
+                  selectedStatus === "citizen_uploaded"
+                    ? "bg-blue-100 border-blue-500 shadow-sm"
+                    : "bg-white border-blue-200 hover:bg-blue-50"
+                }`}
+              >
+                <span className="font-semibold text-blue-900 text-[11px]">
+                  Đã tải lên
+                </span>
+                <span className="font-bold text-sm text-blue-950 font-mono">
+                  {summary.citizenUploadedCount || 0}
+                </span>
+              </div>
+
+              <div
+                onClick={() =>
+                  setSelectedStatus(
+                    selectedStatus === "citizen_unchecked"
+                      ? "all"
+                      : "citizen_unchecked",
+                  )
+                }
+                className={`cursor-pointer p-2 rounded-xl border flex items-center justify-between transition-all ${
+                  selectedStatus === "citizen_unchecked"
+                    ? "bg-amber-200/80 border-amber-500 shadow-sm"
+                    : "bg-white border-amber-300 hover:bg-amber-50"
+                }`}
+              >
+                <span className="font-semibold text-amber-900 text-[11px] flex items-center gap-1">
+                  {summary.citizenUncheckedCount > 0 && (
+                    <BellOutlined className="text-amber-600" />
+                  )}
+                  Chờ duyệt
+                </span>
+                <span className="font-bold text-sm text-amber-950 font-mono">
+                  {summary.citizenUncheckedCount || 0}
+                </span>
+              </div>
+
+              <div
+                onClick={() =>
+                  setSelectedStatus(
+                    selectedStatus === "citizen_checked"
+                      ? "all"
+                      : "citizen_checked",
+                  )
+                }
+                className={`cursor-pointer p-2 rounded-xl border flex items-center justify-between transition-all ${
+                  selectedStatus === "citizen_checked"
+                    ? "bg-emerald-100 border-emerald-500 shadow-sm"
+                    : "bg-white border-emerald-200 hover:bg-emerald-50"
+                }`}
+              >
+                <span className="font-semibold text-emerald-900 text-[11px]">
+                  Đã duyệt
+                </span>
+                <span className="font-bold text-sm text-emerald-950 font-mono">
+                  {summary.citizenCheckedCount || 0}
+                </span>
               </div>
             </div>
           </div>
@@ -588,6 +887,16 @@ export const ExamRecordsHomePage = () => {
               { id: "all", label: "Tất cả" },
               { id: "arrived", label: "Đã đến" },
               { id: "not_arrived", label: "Chưa đến" },
+              { id: "at_station", label: "Đã lên trạm" },
+              { id: "not_at_station", label: "Chưa lên trạm" },
+              { id: "citizen_uploaded", label: "TN đã up HS" },
+              { id: "citizen_unchecked", label: "Chờ duyệt HS" },
+              { id: "citizen_checked", label: "Đã duyệt HS" },
+              {
+                id: "has_tattoo",
+                label: `Có hình xăm (${summary?.tattooCount || 0})`,
+              },
+              { id: "no_tattoo", label: "Không hình xăm" },
               { id: "photographed", label: "Đã chụp ảnh" },
               { id: "not_photographed", label: "Chưa chụp" },
               { id: "qualified", label: "Đủ ĐK sức khỏe" },
@@ -660,7 +969,13 @@ export const ExamRecordsHomePage = () => {
           records.map((record) => {
             const citizen = record.citizen || {};
             const isArrived = !!record.attendance?.arrived;
+            const isAtStation = !!record.attendance?.atStation;
             const photoCount = record.activePhotos?.length || 0;
+            const tattooCount = record.activeTattooPhotos?.length || 0;
+            const citizenDocsCount = record.activeCitizenDocuments?.length || 0;
+            const hasCitizenUpload =
+              !!record.citizenUpload?.hasUploaded || citizenDocsCount > 0;
+            const isCitizenChecked = !!record.citizenUpload?.checked;
             const isRevealed = !!revealedCCCDs[citizen._id];
             const primaryPhoto = record.primaryPhoto;
 
@@ -731,6 +1046,57 @@ export const ExamRecordsHomePage = () => {
                           className="text-[11px] m-0 text-gray-500"
                         >
                           Chưa đến
+                        </Tag>
+                      )}
+
+                      {isAtStation && (
+                        <Tag
+                          color="cyan"
+                          className="text-[11px] m-0 flex items-center gap-1 font-semibold"
+                        >
+                          <EnvironmentOutlined /> Đã lên trạm
+                          {record.attendance?.atStationAt && (
+                            <span className="text-[10px] opacity-80">
+                              (
+                              {new Date(
+                                record.attendance.atStationAt,
+                              ).toLocaleTimeString("vi-VN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                              )
+                            </span>
+                          )}
+                        </Tag>
+                      )}
+
+                      {hasCitizenUpload && (
+                        isCitizenChecked ? (
+                          <Tag
+                            color="green"
+                            className="text-[11px] m-0 flex items-center gap-1 font-semibold cursor-pointer"
+                            onClick={() => setSelectedDetailRecordId(record._id)}
+                          >
+                            <CheckCircleFilled /> Đã duyệt HS ({citizenDocsCount} ảnh)
+                          </Tag>
+                        ) : (
+                          <Tag
+                            color="orange"
+                            className="text-[11px] m-0 flex items-center gap-1 font-semibold cursor-pointer"
+                            onClick={() => setSelectedDetailRecordId(record._id)}
+                          >
+                            <BellOutlined /> TN mới up ({citizenDocsCount} ảnh)
+                          </Tag>
+                        )
+                      )}
+
+                      {tattooCount > 0 && (
+                        <Tag
+                          color="purple"
+                          className="text-[11px] m-0 flex items-center gap-1 font-semibold cursor-pointer"
+                          onClick={() => setSelectedDetailRecordId(record._id)}
+                        >
+                          <HighlightOutlined /> Hình xăm ({tattooCount} ảnh)
                         </Tag>
                       )}
 
@@ -857,8 +1223,8 @@ export const ExamRecordsHomePage = () => {
                   </div>
                 </div>
 
-                {/* Bottom Row: Quick Action Buttons for Attendance, Health & Detail */}
-                <div className="flex items-center gap-1.5 pt-1 border-t border-gray-100">
+                {/* Bottom Row: Quick Action Buttons for Attendance, Station, Health & Detail */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-gray-100">
                   <Button
                     type={isArrived ? "default" : "primary"}
                     size="middle"
@@ -871,7 +1237,32 @@ export const ExamRecordsHomePage = () => {
                         : "btn-emerald text-xs font-semibold flex-1"
                     }
                   >
-                    {isArrived ? "Hủy điểm danh" : "Điểm danh"}
+                    {isArrived ? "Hủy đến" : "Điểm danh"}
+                  </Button>
+
+                  <Button
+                    type={isAtStation ? "default" : "primary"}
+                    size="middle"
+                    icon={<EnvironmentOutlined />}
+                    onClick={() => handleToggleAtStation(record)}
+                    loading={isUpdatingAttendance}
+                    className={
+                      isAtStation
+                        ? "text-cyan-800 bg-cyan-50 border-cyan-400 hover:bg-cyan-100 text-xs font-semibold flex-1"
+                        : "text-xs font-semibold bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white flex-1"
+                    }
+                  >
+                    {isAtStation ? "Đã lên trạm ✓" : "Lên trạm"}
+                  </Button>
+
+                  <Button
+                    size="middle"
+                    icon={<SoundOutlined />}
+                    onClick={() => speakCitizen(record)}
+                    className="text-xs font-semibold text-blue-700 border-blue-300 hover:bg-blue-50"
+                    title="Đọc loa gọi thanh niên này"
+                  >
+                    Gọi tên
                   </Button>
 
                   <Button
@@ -947,6 +1338,120 @@ export const ExamRecordsHomePage = () => {
         selectedDate={selectedDate}
         selectedVillage={selectedVillage}
       />
+
+      {/* TTS Settings Modal */}
+      <Modal
+        open={isTtsSettingsOpen}
+        onCancel={() => setIsTtsSettingsOpen(false)}
+        footer={null}
+        centered
+        width={460}
+        title={
+          <div className="flex items-center gap-2 text-gray-900">
+            <SoundOutlined className="text-blue-600" />
+            <span>Cấu hình gọi loa (Text-to-Speech)</span>
+          </div>
+        }
+      >
+        <div className="space-y-3.5 pt-2">
+          <div className="flex items-center justify-between bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+            <span className="text-xs font-semibold text-gray-800">
+              Tự động gọi người tiếp theo sau khi điểm danh
+            </span>
+            <Switch checked={autoCallNext} onChange={setAutoCallNext} />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-gray-800">
+                Mẫu câu gọi loa:
+              </label>
+              <Button
+                type="link"
+                size="small"
+                onClick={() => setTtsTemplate(DEFAULT_TTS_TEMPLATE)}
+                className="text-[11px] p-0 h-auto"
+              >
+                Khôi phục mặc định
+              </Button>
+            </div>
+            <Input.TextArea
+              rows={2}
+              value={ttsTemplate}
+              onChange={(e) => setTtsTemplate(e.target.value)}
+              placeholder={DEFAULT_TTS_TEMPLATE}
+              className="rounded-lg text-xs"
+            />
+            <div className="text-[11px] text-gray-500">
+              Biến hỗ trợ:{" "}
+              <code className="bg-gray-100 px-1 rounded">{"{fullName}"}</code>,{" "}
+              <code className="bg-gray-100 px-1 rounded">{"{village}"}</code>,{" "}
+              <code className="bg-gray-100 px-1 rounded">{"{stt}"}</code>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-gray-800">Tốc độ đọc:</span>
+              <span className="font-mono text-blue-700 font-bold">
+                {ttsRate.toFixed(1)}x
+              </span>
+            </div>
+            <Slider
+              min={0.6}
+              max={1.5}
+              step={0.1}
+              value={ttsRate}
+              onChange={setTtsRate}
+            />
+          </div>
+
+          {ttsVoices.length > 0 && (
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-gray-800">
+                Giọng đọc (ưu tiên Tiếng Việt):
+              </label>
+              <Select
+                className="w-full"
+                size="small"
+                value={ttsVoiceURI || ""}
+                onChange={setTtsVoiceURI}
+                options={[
+                  { value: "", label: "Tự động chọn giọng Tiếng Việt (vi-VN)" },
+                  ...ttsVoices.map((v) => ({
+                    value: v.voiceURI,
+                    label: `${v.name} (${v.lang})`,
+                  })),
+                ]}
+              />
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+            <Button
+              icon={<SoundOutlined />}
+              onClick={() =>
+                speakText(
+                  (ttsTemplate || DEFAULT_TTS_TEMPLATE)
+                    .replace(/\{fullName\}/g, "Nguyễn Văn A")
+                    .replace(/\{village\}/g, "Phú Yên")
+                    .replace(/\{stt\}/g, "12"),
+                )
+              }
+              className="text-xs font-semibold text-blue-700 border-blue-300"
+            >
+              Đọc thử
+            </Button>
+            <Button
+              type="primary"
+              onClick={() => setIsTtsSettingsOpen(false)}
+              className="btn-army text-xs font-semibold"
+            >
+              Đóng
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

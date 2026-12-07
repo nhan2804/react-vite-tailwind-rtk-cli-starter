@@ -25,9 +25,20 @@ import {
   CloseCircleFilled,
   EditOutlined,
   ThunderboltOutlined,
+  EnvironmentOutlined,
+  IdcardOutlined,
+  ClockCircleOutlined,
+  SoundOutlined,
+  PlusOutlined,
+  HighlightOutlined,
 } from "@ant-design/icons";
 import useShowExamRecord from "../hooks/query/useShowExamRecord";
 import useUpdateAttendance from "../hooks/mutate/useUpdateAttendance";
+import useUpdateCitizenUploadCheck from "../hooks/mutate/useUpdateCitizenUploadCheck";
+import useSetPrimaryCitizenDocument from "../hooks/mutate/useSetPrimaryCitizenDocument";
+import useUploadTattooPhoto from "../hooks/mutate/useUploadTattooPhoto";
+import useDeleteTattooPhoto from "../hooks/mutate/useDeleteTattooPhoto";
+import useTtsCaller from "../hooks/useTtsCaller";
 import useUpdateNote from "../hooks/mutate/useUpdateNote";
 import useUploadPhoto from "../hooks/mutate/useUploadPhoto";
 import useSetPrimaryPhoto from "../hooks/mutate/useSetPrimaryPhoto";
@@ -35,6 +46,7 @@ import useDeletePhoto from "../hooks/mutate/useDeletePhoto";
 import useGetAuditLog from "@modules/audit-logs/hooks/query/useGetAuditLog";
 import CustomModal from "@components/CustomModal";
 import HealthExamModal from "./HealthExamModal";
+import { CATEGORY_LABELS } from "../constants/documentCategories";
 
 const { TextArea } = Input;
 
@@ -59,6 +71,15 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
   // Mutations
   const { mutate: updateAttendance, isLoading: isUpdatingAttendance } =
     useUpdateAttendance();
+  const { mutate: updateCitizenUploadCheck, isLoading: isUpdatingCitizenCheck } =
+    useUpdateCitizenUploadCheck();
+  const { mutate: setPrimaryCitizenDoc, isLoading: isSettingPrimaryCitizenDoc } =
+    useSetPrimaryCitizenDocument();
+  const { mutate: uploadTattooPhoto, isLoading: isUploadingTattoo } =
+    useUploadTattooPhoto();
+  const { mutate: deleteTattooPhoto, isLoading: isDeletingTattoo } =
+    useDeleteTattooPhoto();
+  const { speakCitizen } = useTtsCaller();
   const { mutate: updateNote, isLoading: isSavingNote } = useUpdateNote();
   const { mutate: uploadPhoto, isLoading: isUploadingPhoto } = useUploadPhoto();
   const { mutate: setPrimaryPhoto, isLoading: isSettingPrimary } =
@@ -83,13 +104,105 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
   // Hidden inputs & state for inline camera capture & photo library selection
   const cameraInputRef = useRef(null);
   const libraryInputRef = useRef(null);
+  const tattooCameraInputRef = useRef(null);
+  const tattooLibraryInputRef = useRef(null);
   const refHealthModal = useRef(null);
   const [uploadSource, setUploadSource] = useState(null); // 'camera' | 'library'
+  const [tattooSlotCount, setTattooSlotCount] = useState(3); // Default 3 slots
+  const [activeTattooTarget, setActiveTattooTarget] = useState(null); // { slotIndex, source }
+  const [uploadingTattooSlot, setUploadingTattooSlot] = useState(null);
+  const [uploadingTattooSource, setUploadingTattooSource] = useState(null);
 
   const citizen = record?.citizen || {};
   const session = record?.sessionId || {};
   const isArrived = !!record?.attendance?.arrived;
+  const isAtStation = !!record?.attendance?.atStation;
   const activePhotos = record?.activePhotos || [];
+  const activeTattooPhotos = record?.activeTattooPhotos || [];
+  const activeCitizenDocs = record?.activeCitizenDocuments || [];
+
+  useEffect(() => {
+    const maxSlot = activeTattooPhotos.reduce(
+      (max, p) => Math.max(max, Number(p.slotIndex) || 1),
+      3,
+    );
+    setTattooSlotCount((prev) => Math.max(prev, maxSlot));
+  }, [activeTattooPhotos.length, recordId]);
+
+  useEffect(() => {
+    setTattooSlotCount(3);
+  }, [recordId]);
+
+  const tattooPhotosBySlot = React.useMemo(() => {
+    const map = {};
+    for (const p of activeTattooPhotos) {
+      const idx = Number(p.slotIndex) || 1;
+      if (!map[idx]) map[idx] = [];
+      map[idx].push(p);
+    }
+    return map;
+  }, [activeTattooPhotos]);
+
+  const handleTriggerTattooUpload = (slotIndex, source) => {
+    setActiveTattooTarget({ slotIndex, source });
+    const inputEl =
+      source === "camera"
+        ? tattooCameraInputRef.current
+        : tattooLibraryInputRef.current;
+    if (inputEl) {
+      inputEl.value = "";
+      inputEl.click();
+    }
+  };
+
+  const handleTattooFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !record || !activeTattooTarget) return;
+
+    const { slotIndex, source } = activeTattooTarget;
+    setUploadingTattooSlot(slotIndex);
+    setUploadingTattooSource(source);
+
+    uploadTattooPhoto(
+      {
+        id: record._id,
+        file,
+        slotIndex,
+        label: `Hình xăm ${slotIndex}`,
+      },
+      {
+        onSettled: () => {
+          setUploadingTattooSlot(null);
+          setUploadingTattooSource(null);
+          setActiveTattooTarget(null);
+        },
+      },
+    );
+    e.target.value = "";
+  };
+  const isCitizenChecked = !!record?.citizenUpload?.checked;
+  const hasCitizenUpload =
+    !!record?.citizenUpload?.hasUploaded ||
+    activeCitizenDocs.length > 0 ||
+    !!record?.citizenNote;
+
+  const groupedCitizenDocs = React.useMemo(() => {
+    const groups = {};
+    for (const doc of activeCitizenDocs) {
+      const key = doc.slotKey || doc.category;
+      if (!groups[key]) {
+        const label =
+          doc.category === "degree_other"
+            ? doc.customLabel
+              ? `Bằng khác: ${doc.customLabel}`
+              : `Bằng khác (${key.replace("degree_other_", "")})`
+            : CATEGORY_LABELS[doc.category] || doc.category;
+        groups[key] = { slotKey: key, label, photos: [] };
+      }
+      groups[key].photos.push(doc);
+    }
+    return Object.values(groups);
+  }, [activeCitizenDocs]);
 
   const handleToggleAttendance = () => {
     if (!record) return;
@@ -106,6 +219,24 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
       });
     } else {
       updateAttendance({ id: record._id, arrived: true });
+    }
+  };
+
+  const handleToggleAtStation = () => {
+    if (!record) return;
+    if (isAtStation) {
+      Modal.confirm({
+        title: "Hủy trạng thái đã lên trạm?",
+        content: `Xác nhận hủy trạng thái "Đã lên trạm" cho công dân ${citizen.fullName || ""}?`,
+        okText: "Hủy lên trạm",
+        okType: "danger",
+        cancelText: "Đóng",
+        onOk: () => {
+          updateAttendance({ id: record._id, atStation: false });
+        },
+      });
+    } else {
+      updateAttendance({ id: record._id, atStation: true });
     }
   };
 
@@ -142,6 +273,8 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
     const map = {
       "attendance.check_in": "Điểm danh đến",
       "attendance.undo": "Hủy điểm danh",
+      "attendance.at_station": "Xác nhận đã lên trạm",
+      "attendance.at_station_undo": "Hủy trạng thái lên trạm",
       "photo.upload": "Tải ảnh lên",
       "photo.delete": "Xóa ảnh vào thùng rác",
       "photo.restore": "Khôi phục ảnh",
@@ -149,6 +282,12 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
       "record.note_update": "Cập nhật ghi chú",
       "citizen.import": "Nhập dữ liệu công dân",
       "health_exam.update": "Cập nhật kết quả khám sức khỏe",
+      "citizen_doc.upload": "Thanh niên tự tải ảnh hồ sơ",
+      "citizen_doc.set_primary": "Chọn ảnh chính hồ sơ thanh niên",
+      "citizen_doc.note_update": "Thanh niên cập nhật ghi chú",
+      "citizen_doc.check": "Cán bộ kiểm tra hồ sơ thanh niên",
+      "tattoo_photo.upload": "Tải ảnh hình xăm",
+      "tattoo_photo.delete": "Xóa ảnh hình xăm",
     };
     return map[action] || action;
   };
@@ -225,6 +364,15 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
                           </span>
                         </div>
                       </div>
+                      <Button
+                        size="small"
+                        type="primary"
+                        icon={<SoundOutlined />}
+                        onClick={() => speakCitizen(record)}
+                        className="text-xs font-semibold bg-blue-600 hover:bg-blue-700 border-blue-600 shrink-0"
+                      >
+                        Gọi loa
+                      </Button>
                     </div>
 
                     {/* Details Grid */}
@@ -294,25 +442,42 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
 
                   {/* 2. Attendance Section */}
                   <div className="bg-white p-3.5 rounded-xl border border-gray-100 shadow-sm space-y-2.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between flex-wrap gap-1.5">
                       <span className="font-bold text-gray-800 text-xs uppercase tracking-wide">
                         Trạng thái điểm danh
                       </span>
-                      {isArrived ? (
-                        <Tag
-                          color="success"
-                          className="text-xs px-2.5 py-0.5 rounded-full font-semibold"
-                        >
-                          <CheckCircleOutlined /> ĐÃ ĐẾN
-                        </Tag>
-                      ) : (
-                        <Tag
-                          color="default"
-                          className="text-xs px-2.5 py-0.5 rounded-full font-semibold text-gray-500"
-                        >
-                          CHƯA ĐẾN
-                        </Tag>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {isArrived ? (
+                          <Tag
+                            color="success"
+                            className="text-xs px-2.5 py-0.5 rounded-full font-semibold m-0"
+                          >
+                            <CheckCircleOutlined /> ĐÃ ĐẾN
+                          </Tag>
+                        ) : (
+                          <Tag
+                            color="default"
+                            className="text-xs px-2.5 py-0.5 rounded-full font-semibold text-gray-500 m-0"
+                          >
+                            CHƯA ĐẾN
+                          </Tag>
+                        )}
+                        {isAtStation ? (
+                          <Tag
+                            color="cyan"
+                            className="text-xs px-2.5 py-0.5 rounded-full font-semibold m-0"
+                          >
+                            <EnvironmentOutlined /> ĐÃ LÊN TRẠM
+                          </Tag>
+                        ) : (
+                          <Tag
+                            color="default"
+                            className="text-xs px-2.5 py-0.5 rounded-full text-gray-500 m-0"
+                          >
+                            CHƯA LÊN TRẠM
+                          </Tag>
+                        )}
+                      </div>
                     </div>
 
                     {isArrived && record.attendance?.arrivedAt && (
@@ -334,23 +499,230 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
                       </div>
                     )}
 
-                    <Button
-                      type={isArrived ? "default" : "primary"}
-                      size="middle"
-                      block
-                      icon={<CheckCircleOutlined />}
-                      onClick={handleToggleAttendance}
-                      loading={isUpdatingAttendance}
-                      className={
-                        isArrived
-                          ? "text-red-600 border-red-300 hover:bg-red-50 font-semibold text-xs"
-                          : "btn-emerald font-semibold text-xs text-white"
-                      }
-                    >
-                      {isArrived
-                        ? "Hủy điểm danh công dân này"
-                        : "Điểm danh công dân đã đến"}
-                    </Button>
+                    {isAtStation && record.attendance?.atStationAt && (
+                      <div className="bg-cyan-50 p-2 rounded-lg border border-cyan-200/60 text-xs text-cyan-900 flex flex-col gap-0.5">
+                        <div>
+                          Thời gian lên trạm:{" "}
+                          <b>
+                            {new Date(
+                              record.attendance.atStationAt,
+                            ).toLocaleString("vi-VN")}
+                          </b>
+                        </div>
+                        {record.attendance?.atStationBy && (
+                          <div>
+                            Cán bộ xác nhận lên trạm:{" "}
+                            <b>{record.attendance.atStationBy}</b>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Button
+                        type={isArrived ? "default" : "primary"}
+                        size="middle"
+                        block
+                        icon={<CheckCircleOutlined />}
+                        onClick={handleToggleAttendance}
+                        loading={isUpdatingAttendance}
+                        className={
+                          isArrived
+                            ? "text-red-600 border-red-300 hover:bg-red-50 font-semibold text-xs"
+                            : "btn-emerald font-semibold text-xs text-white"
+                        }
+                      >
+                        {isArrived
+                          ? "Hủy điểm danh đã đến"
+                          : "Điểm danh đã đến"}
+                      </Button>
+
+                      <Button
+                        type={isAtStation ? "default" : "primary"}
+                        size="middle"
+                        block
+                        icon={<EnvironmentOutlined />}
+                        onClick={handleToggleAtStation}
+                        loading={isUpdatingAttendance}
+                        className={
+                          isAtStation
+                            ? "text-cyan-800 bg-cyan-50 border-cyan-400 hover:bg-cyan-100 font-semibold text-xs"
+                            : "bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white font-semibold text-xs"
+                        }
+                      >
+                        {isAtStation
+                          ? "Hủy trạng thái lên trạm"
+                          : "Xác nhận đã lên trạm"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* 2.5 Citizen Self-Uploaded Documents Section */}
+                  <div className="bg-white p-3.5 rounded-xl border border-amber-200/80 shadow-sm space-y-2.5">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <span className="font-bold text-gray-800 text-xs uppercase tracking-wide flex items-center gap-1.5">
+                        <IdcardOutlined className="text-amber-600" />
+                        Hồ sơ thanh niên tự tải lên ({activeCitizenDocs.length} ảnh)
+                      </span>
+
+                      {hasCitizenUpload ? (
+                        isCitizenChecked ? (
+                          <Tag
+                            color="success"
+                            className="text-xs px-2.5 py-0.5 rounded-full font-semibold m-0 flex items-center gap-1"
+                          >
+                            <CheckCircleFilled /> ĐÃ KIỂM TRA
+                          </Tag>
+                        ) : (
+                          <Tag
+                            color="orange"
+                            className="text-xs px-2.5 py-0.5 rounded-full font-semibold m-0 flex items-center gap-1"
+                          >
+                            <ClockCircleOutlined /> CHỜ KIỂM TRA
+                          </Tag>
+                        )
+                      ) : (
+                        <Tag color="default" className="text-xs m-0 text-gray-500">
+                          Chưa tải lên
+                        </Tag>
+                      )}
+                    </div>
+
+                    {record.citizenUpload?.lastUploadedAt && (
+                      <div className="text-[11px] text-gray-500 flex flex-wrap items-center justify-between gap-1 bg-amber-50/60 px-2.5 py-1.5 rounded-lg border border-amber-100">
+                        <span>
+                          Tải lên gần nhất:{" "}
+                          <b>
+                            {new Date(
+                              record.citizenUpload.lastUploadedAt,
+                            ).toLocaleString("vi-VN")}
+                          </b>
+                        </span>
+                        {isCitizenChecked && record.citizenUpload?.checkedBy && (
+                          <span className="text-emerald-700">
+                            Đã duyệt bởi: <b>{record.citizenUpload.checkedBy}</b>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {record.citizenNote && (
+                      <div className="bg-blue-50/70 p-2.5 rounded-lg border border-blue-100 text-xs">
+                        <div className="font-semibold text-blue-900 mb-0.5">
+                          Ghi chú của thanh niên:
+                        </div>
+                        <div className="text-gray-800 whitespace-pre-wrap">
+                          {record.citizenNote}
+                        </div>
+                      </div>
+                    )}
+
+                    {groupedCitizenDocs.length === 0 ? (
+                      <div className="text-center py-3 text-xs text-gray-400 bg-gray-50/60 rounded-lg border border-dashed border-gray-200">
+                        Thanh niên chưa tải ảnh giấy tờ nào qua cổng tự tải
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {groupedCitizenDocs.map((group) => (
+                          <div
+                            key={group.slotKey}
+                            className="bg-gray-50/70 p-2.5 rounded-lg border border-gray-200/70 space-y-2"
+                          >
+                            <div className="text-xs font-semibold text-gray-800 flex items-center justify-between">
+                              <span>{group.label}</span>
+                              <span className="text-[11px] text-gray-400 font-normal">
+                                {group.photos.length} ảnh
+                              </span>
+                            </div>
+                            <Image.PreviewGroup
+                              items={group.photos.map(
+                                (p) =>
+                                  `/v1/api/exam-records/${record._id}/citizen-documents/${p.id}`,
+                              )}
+                            >
+                              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                                {group.photos.map((docPhoto) => {
+                                  const docUrl = `/v1/api/exam-records/${record._id}/citizen-documents/${docPhoto.id}`;
+                                  const isPrimary = !!docPhoto.isPrimary;
+                                  return (
+                                    <div
+                                      key={docPhoto.id}
+                                      className={`rounded-lg overflow-hidden border bg-white flex flex-col ${
+                                        isPrimary
+                                          ? "border-amber-400 ring-2 ring-amber-400/30"
+                                          : "border-gray-200"
+                                      }`}
+                                    >
+                                      <div className="relative aspect-[4/3] w-full bg-gray-100 overflow-hidden flex items-center justify-center">
+                                        <Image
+                                          src={docUrl}
+                                          alt={group.label}
+                                          width="100%"
+                                          height="100%"
+                                          className="!w-full !h-full !object-cover"
+                                          rootClassName="w-full h-full flex items-center justify-center"
+                                        />
+                                        {isPrimary && (
+                                          <div className="absolute top-1 left-1 bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5 shadow-sm pointer-events-none z-10">
+                                            <StarFilled className="text-[9px]" /> Chính
+                                          </div>
+                                        )}
+                                      </div>
+                                      <div className="p-1 bg-white border-t border-gray-100 flex items-center justify-center">
+                                        {isPrimary ? (
+                                          <span className="text-[10px] text-amber-600 font-semibold">
+                                            Ảnh chính
+                                          </span>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            disabled={isSettingPrimaryCitizenDoc}
+                                            onClick={() =>
+                                              setPrimaryCitizenDoc({
+                                                id: record._id,
+                                                photoId: docPhoto.id,
+                                              })
+                                            }
+                                            className="text-[10px] text-blue-600 hover:text-amber-600 font-medium flex items-center gap-0.5 cursor-pointer bg-transparent border-0 p-0"
+                                          >
+                                            <StarOutlined /> Đặt chính
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </Image.PreviewGroup>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {hasCitizenUpload && (
+                      <Button
+                        type={isCitizenChecked ? "default" : "primary"}
+                        size="middle"
+                        block
+                        icon={<CheckCircleOutlined />}
+                        loading={isUpdatingCitizenCheck}
+                        onClick={() =>
+                          updateCitizenUploadCheck({
+                            id: record._id,
+                            checked: !isCitizenChecked,
+                          })
+                        }
+                        className={
+                          isCitizenChecked
+                            ? "text-amber-700 border-amber-300 hover:bg-amber-50 font-semibold text-xs"
+                            : "btn-emerald font-semibold text-xs text-white"
+                        }
+                      >
+                        {isCitizenChecked
+                          ? "Bỏ đánh dấu đã kiểm tra hồ sơ"
+                          : "Xác nhận đã kiểm tra hồ sơ thanh niên tải lên"}
+                      </Button>
+                    )}
                   </div>
 
                   {/* 3. Health Examination Summary Section */}
@@ -658,6 +1030,172 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
                     )}
                   </div>
 
+                  {/* 4.5 Admin Tattoo Photos Section (Default 3 slots + Add more) */}
+                  <div className="bg-white p-3.5 rounded-xl border border-purple-200/80 shadow-sm space-y-2.5">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <span className="font-bold text-gray-800 text-xs uppercase tracking-wide flex items-center gap-1.5">
+                        <HighlightOutlined className="text-purple-600" />
+                        Ảnh hình xăm (Quản trị)
+                        <span className="text-xs text-purple-600 font-semibold">
+                          ({activeTattooPhotos.length} ảnh)
+                        </span>
+                      </span>
+                      <Button
+                        size="small"
+                        type="dashed"
+                        icon={<PlusOutlined />}
+                        onClick={() => setTattooSlotCount((c) => c + 1)}
+                        className="text-xs font-semibold text-purple-700 border-purple-400"
+                      >
+                        Thêm ảnh hình xăm
+                      </Button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {Array.from({ length: tattooSlotCount }, (_, i) => i + 1).map(
+                        (slotIndex) => {
+                          const slotPhotos = tattooPhotosBySlot[slotIndex] || [];
+                          const isSlotUploading =
+                            isUploadingTattoo &&
+                            uploadingTattooSlot === slotIndex;
+
+                          return (
+                            <div
+                              key={slotIndex}
+                              className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2 ${
+                                slotPhotos.length > 0
+                                  ? "bg-purple-50/40 border-purple-200"
+                                  : "bg-gray-50/60 border-gray-200"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-gray-800">
+                                  Hình xăm {slotIndex}
+                                </span>
+                                {slotPhotos.length > 0 && (
+                                  <Tag
+                                    color="purple"
+                                    className="m-0 text-[10px]"
+                                  >
+                                    {slotPhotos.length} ảnh
+                                  </Tag>
+                                )}
+                              </div>
+
+                              {slotPhotos.length > 0 ? (
+                                <Image.PreviewGroup
+                                  items={slotPhotos.map(
+                                    (p) =>
+                                      `/v1/api/exam-records/${record._id}/tattoo-photos/${p.id}`,
+                                  )}
+                                >
+                                  <div className="space-y-1.5">
+                                    {slotPhotos.map((tp) => {
+                                      const tpUrl = `/v1/api/exam-records/${record._id}/tattoo-photos/${tp.id}`;
+                                      return (
+                                        <div
+                                          key={tp.id}
+                                          className="relative rounded-lg overflow-hidden border border-purple-200 bg-white"
+                                        >
+                                          <div className="aspect-[4/3] w-full bg-black/5 overflow-hidden flex items-center justify-center">
+                                            <Image
+                                              src={tpUrl}
+                                              alt={`Hình xăm ${slotIndex}`}
+                                              width="100%"
+                                              height="100%"
+                                              className="!w-full !h-full !object-cover"
+                                              rootClassName="w-full h-full flex items-center justify-center"
+                                            />
+                                          </div>
+                                          <div className="p-1 flex items-center justify-between bg-white border-t border-gray-100 text-[10px]">
+                                            <span className="text-gray-500 truncate">
+                                              {tp.capturedAt
+                                                ? new Date(
+                                                    tp.capturedAt,
+                                                  ).toLocaleTimeString("vi-VN", {
+                                                    hour: "2-digit",
+                                                    minute: "2-digit",
+                                                  })
+                                                : ""}
+                                            </span>
+                                            <Popconfirm
+                                              title="Xóa ảnh hình xăm này?"
+                                              okText="Xóa"
+                                              cancelText="Hủy"
+                                              okType="danger"
+                                              onConfirm={() =>
+                                                deleteTattooPhoto({
+                                                  id: record._id,
+                                                  photoId: tp.id,
+                                                })
+                                              }
+                                            >
+                                              <button
+                                                type="button"
+                                                disabled={isDeletingTattoo}
+                                                className="icon-btn-clean text-gray-400 hover:text-red-600 p-0.5 cursor-pointer bg-transparent border-0"
+                                                title="Xóa ảnh hình xăm"
+                                              >
+                                                <DeleteOutlined />
+                                              </button>
+                                            </Popconfirm>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </Image.PreviewGroup>
+                              ) : (
+                                <div className="aspect-[4/3] rounded-lg border border-dashed border-gray-300 bg-white/70 flex flex-col items-center justify-center text-gray-400 text-[11px]">
+                                  <CameraOutlined className="text-lg mb-1" />
+                                  <span>Chưa có ảnh</span>
+                                </div>
+                              )}
+
+                              <div className="grid grid-cols-2 gap-1">
+                                <Button
+                                  size="small"
+                                  type="primary"
+                                  icon={<CameraOutlined />}
+                                  loading={
+                                    isSlotUploading &&
+                                    uploadingTattooSource === "camera"
+                                  }
+                                  onClick={() =>
+                                    handleTriggerTattooUpload(
+                                      slotIndex,
+                                      "camera",
+                                    )
+                                  }
+                                  className="text-[11px] px-1 bg-purple-600 hover:bg-purple-700 border-purple-600"
+                                >
+                                  Chụp
+                                </Button>
+                                <Button
+                                  size="small"
+                                  icon={<PictureOutlined />}
+                                  loading={
+                                    isSlotUploading &&
+                                    uploadingTattooSource === "library"
+                                  }
+                                  onClick={() =>
+                                    handleTriggerTattooUpload(
+                                      slotIndex,
+                                      "library",
+                                    )
+                                  }
+                                  className="text-[11px] px-1 text-gray-700"
+                                >
+                                  Thư viện
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        },
+                      )}
+                    </div>
+                  </div>
+
                   {/* 4. Examination Notes Section */}
                   <div className="bg-white p-3.5 rounded-xl border border-gray-100 shadow-sm space-y-2">
                     <div className="flex items-center justify-between">
@@ -760,6 +1298,21 @@ export const CitizenDetailModal = ({ recordId, open, onClose }, ref) => {
               accept="image/*"
               className="hidden"
               onChange={(e) => handleFileInputChange(e, "library")}
+            />
+            <input
+              ref={tattooCameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={handleTattooFileChange}
+            />
+            <input
+              ref={tattooLibraryInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleTattooFileChange}
             />
 
             {/* Health Examination Popup Modal */}

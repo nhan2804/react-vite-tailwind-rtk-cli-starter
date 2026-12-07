@@ -4,6 +4,7 @@ import { lazy } from "react";
 const ExamRecordHomePage = lazy(() => import("../pages"));
 const CitizenDetailPage = lazy(() => import("../pages/detail"));
 const AdminManagementPage = lazy(() => import("../pages/admin"));
+const CitizenSelfUploadPage = lazy(() => import("../pages/self-upload"));
 
 const examRecordRoutes: IRoute[] = [
   {
@@ -25,6 +26,11 @@ const examRecordRoutes: IRoute[] = [
     component: AdminManagementPage,
     isPrivate: true,
     path: "/admin",
+  },
+  {
+    component: CitizenSelfUploadPage,
+    isPrivate: false,
+    path: "/self-upload",
   },
 ];
 

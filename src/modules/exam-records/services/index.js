@@ -45,8 +45,96 @@ export const getExamRecordSummary = async (query) => {
   return data;
 };
 
-export const updateAttendance = async ({ id, arrived }) => {
-  const { data } = await axios.patch(`exam-records/${id}/attendance`, { arrived });
+export const updateAttendance = async ({ id, arrived, atStation }) => {
+  const payload = {};
+  if (typeof arrived === "boolean") payload.arrived = arrived;
+  if (typeof atStation === "boolean") payload.atStation = atStation;
+  const { data } = await axios.patch(`exam-records/${id}/attendance`, payload);
+  return data;
+};
+
+export const updateCitizenUploadCheck = async ({ id, checked }) => {
+  const { data } = await axios.patch(`exam-records/${id}/citizen-upload-check`, {
+    checked,
+  });
+  return data;
+};
+
+export const setPrimaryCitizenDocumentAdmin = async ({ id, photoId }) => {
+  const { data } = await axios.patch(
+    `exam-records/${id}/citizen-documents/${photoId}/primary`
+  );
+  return data;
+};
+
+// --- PUBLIC CITIZEN SELF-UPLOAD SERVICES ---
+
+export const lookupCitizenSelfUpload = async (cccd) => {
+  const { data } = await axios.get(
+    stringifyUrl({ url: `exam-records/self-upload/lookup`, query: { cccd } })
+  );
+  return data;
+};
+
+export const uploadCitizenDocumentPublic = async ({
+  recordId,
+  file,
+  cccd,
+  category,
+  slotKey,
+  customLabel,
+}) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("cccd", cccd);
+  formData.append("category", category);
+  if (slotKey) formData.append("slotKey", slotKey);
+  if (customLabel) formData.append("customLabel", customLabel);
+
+  const { data } = await axios.post(
+    `exam-records/self-upload/${recordId}/photos`,
+    formData,
+    {
+      headers: { "Content-Type": "multipart/form-data" },
+    }
+  );
+  return data;
+};
+
+export const setPrimaryCitizenDocumentPublic = async ({
+  recordId,
+  photoId,
+  cccd,
+}) => {
+  const { data } = await axios.patch(
+    `exam-records/self-upload/${recordId}/photos/${photoId}/primary`,
+    { cccd }
+  );
+  return data;
+};
+
+export const updateCitizenSlotLabelPublic = async ({
+  recordId,
+  cccd,
+  slotKey,
+  customLabel,
+}) => {
+  const { data } = await axios.patch(
+    `exam-records/self-upload/${recordId}/slot-label`,
+    { cccd, slotKey, customLabel }
+  );
+  return data;
+};
+
+export const updateCitizenSelfNotePublic = async ({
+  recordId,
+  cccd,
+  citizenNote,
+}) => {
+  const { data } = await axios.patch(
+    `exam-records/self-upload/${recordId}/note`,
+    { cccd, citizenNote }
+  );
   return data;
 };
 
@@ -76,6 +164,28 @@ export const setPrimaryPhoto = async ({ id, photoId }) => {
 
 export const deletePhoto = async ({ id, photoId }) => {
   const { data } = await axios.delete(`exam-records/${id}/photos/${photoId}`);
+  return data;
+};
+
+export const uploadTattooPhoto = async ({ id, file, slotIndex, label }) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (slotIndex !== undefined && slotIndex !== null) {
+    formData.append("slotIndex", String(slotIndex));
+  }
+  if (label) {
+    formData.append("label", label);
+  }
+  const { data } = await axios.post(`exam-records/${id}/tattoo-photos`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return data;
+};
+
+export const deleteTattooPhoto = async ({ id, photoId }) => {
+  const { data } = await axios.delete(
+    `exam-records/${id}/tattoo-photos/${photoId}`
+  );
   return data;
 };
 
