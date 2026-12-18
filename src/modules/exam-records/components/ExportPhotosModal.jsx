@@ -36,23 +36,52 @@ const TEMPLATE_TOKENS = [
   { token: "{date}", desc: "Ngày khám" },
   { token: "{label}", desc: "Nhãn hình xăm" },
   { token: "{photoIndex}", desc: "Thứ tự ảnh" },
+  { token: "/", desc: "Thư mục" },
 ];
+
+const FOLDER_PRESETS = {
+  exam: [
+    { label: "Phẳng", value: "{stt} - {village} - {fullName}" },
+    { label: "Theo thôn/", value: "{village}/{stt} - {fullName}" },
+    { label: "Theo tên/", value: "{fullName}/{stt} - {village}" },
+  ],
+  tattoo: [
+    { label: "Phẳng", value: "{stt} - {village} - {fullName} - {label}" },
+    { label: "Theo tên/", value: "{stt} - {fullName}/{label}" },
+    { label: "Theo thôn/tên/", value: "{village}/{stt} - {fullName}/{label}" },
+  ],
+};
+
+const cleanSeg = (str) =>
+  String(str ?? "")
+    .replace(/[\\/:*?"<>|]/g, "_")
+    .replace(/\s+/g, " ")
+    .replace(/^\.+$/, "")
+    .trim();
 
 const previewFileName = (tpl, photoType) => {
   const activeTpl = (tpl || "").trim() || DEFAULT_TEMPLATES[photoType];
-  return (
-    activeTpl
-      .replace(/\{stt\}/gi, "156")
-      .replace(/\{village\}/gi, "Phú Yên")
-      .replace(/\{fullName\}/gi, "Nguyễn Tiến Lợi")
-      .replace(/\{cccd\}/gi, "049206007063")
-      .replace(/\{birthDate\}/gi, "06_05_2006")
-      .replace(/\{date\}/gi, "2026-10-22")
-      .replace(/\{label\}/gi, photoType === "tattoo" ? "Hình xăm 1" : "Anh_kham")
-      .replace(/\{photoIndex\}/gi, "1")
-      .replace(/[\\/:*?"<>|]/g, "_")
-      .trim() + ".jpg"
-  );
+  const segments = activeTpl
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((seg) =>
+      cleanSeg(
+        seg
+          .replace(/\{stt\}/gi, "156")
+          .replace(/\{village\}/gi, "Phú Yên")
+          .replace(/\{fullName\}/gi, "Nguyễn Tiến Lợi")
+          .replace(/\{cccd\}/gi, "049206007063")
+          .replace(/\{birthDate\}/gi, "06_05_2006")
+          .replace(/\{date\}/gi, "2026-10-22")
+          .replace(
+            /\{label\}/gi,
+            photoType === "tattoo" ? "Hình xăm 1" : "Anh_kham"
+          )
+          .replace(/\{photoIndex\}/gi, "1")
+      )
+    )
+    .filter((s) => s && s !== "." && s !== "..");
+  return (segments.length > 0 ? segments.join("/") : "photo") + ".jpg";
 };
 
 export const ExportPhotosModal = (
@@ -95,7 +124,15 @@ export const ExportPhotosModal = (
 
   const handleInsertToken = (token) => {
     const cur = currentTemplate || "";
-    const sep = cur && !cur.endsWith(" ") && !cur.endsWith("-") ? " - " : "";
+    if (token === "/") {
+      const trimmed = cur.replace(/[\s/-]+$/, "");
+      handleTemplateChange(trimmed ? `${trimmed}/` : "");
+      return;
+    }
+    const sep =
+      cur && !cur.endsWith(" ") && !cur.endsWith("-") && !cur.endsWith("/")
+        ? " - "
+        : "";
     handleTemplateChange(`${cur}${sep}${token}`);
   };
 
@@ -358,6 +395,26 @@ export const ExportPhotosModal = (
               className="rounded-lg text-xs font-mono"
             />
 
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              <span className="text-[10px] text-gray-500 font-medium mr-0.5">
+                Mẫu nhanh:
+              </span>
+              {(FOLDER_PRESETS[photoType] || []).map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => handleTemplateChange(preset.value)}
+                  className={`text-[10px] rounded px-1.5 py-0.5 cursor-pointer border transition-colors ${
+                    currentTemplate.trim() === preset.value
+                      ? "bg-blue-600 text-white border-blue-600 font-semibold"
+                      : "bg-white hover:bg-blue-50 text-gray-700 border-gray-300"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-wrap gap-1 pt-0.5">
               {TEMPLATE_TOKENS.map((item) => (
                 <button
@@ -374,8 +431,8 @@ export const ExportPhotosModal = (
             </div>
 
             <div className="text-[11px] text-gray-600 bg-white/80 px-2 py-1 rounded border border-blue-100">
-              Xem trước tên file:{" "}
-              <code className="text-blue-700 font-semibold">
+              Xem trước đường dẫn trong ZIP:{" "}
+              <code className="text-blue-700 font-semibold break-all">
                 {previewFileName(currentTemplate, photoType)}
               </code>
             </div>
