@@ -440,10 +440,18 @@ export const ExamRecordsHomePage = () => {
           <Button
             type="primary"
             icon={<FileZipOutlined />}
-            onClick={() => refExportPhotosModal.current?.open()}
+            onClick={() => refExportPhotosModal.current?.open("exam")}
             className="btn-army text-xs font-semibold text-white flex items-center gap-1 shadow-sm"
           >
-            Xuất tất cả ảnh (ZIP)
+            Xuất ảnh khám (ZIP)
+          </Button>
+          <Button
+            type="primary"
+            icon={<HighlightOutlined />}
+            onClick={() => refExportPhotosModal.current?.open("tattoo")}
+            className="bg-purple-600 hover:bg-purple-700 border-purple-600 text-xs font-semibold text-white flex items-center gap-1 shadow-sm"
+          >
+            Xuất ảnh hình xăm
           </Button>
           <Button
             type="primary"
